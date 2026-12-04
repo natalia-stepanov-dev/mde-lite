@@ -1,0 +1,340 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MachineState, createMachine, step } from "../src/model.js";
+import { createRng } from "../src/rng.js";
+
+const { Running, Idle, Fault } = MachineState;
+
+const config = {
+  spindleSpeedRpm: 8000,
+  pRunToIdle: 0,
+  pIdleToRun: 0,
+  pRunToFault: 0,
+  pFaultToIdle: 0,
+  pBreakage: 0,
+  pCoolantFail: 0,
+};
+
+test("machine states have fixed codes", () => {
+  assert.deepEqual(MachineState, { Running: 0, Idle: 1, Fault: 2 });
+  assert.ok(Object.isFrozen(MachineState));
+});
+
+test("spindle runs at set speed in Running", () => {
+  const next = step({ state: Running }, config, createRng(1));
+  assert.equal(next.spindleSpeed, 8000);
+});
+
+test("spindle stops when not Running", () => {
+  for (const state of [Idle, Fault]) {
+    const next = step({ state, spindleSpeed: 8000 }, config, createRng(1));
+    assert.equal(next.spindleSpeed, 0);
+  }
+});
+
+test("state stays the same when all chances are 0", () => {
+  for (const state of [Running, Idle, Fault]) {
+    const next = step({ state }, config, createRng(1));
+    assert.equal(next.state, state);
+  }
+});
+
+test("state changes when its chance is 1", () => {
+  const cases = [
+    [Running, { pRunToIdle: 1 }, Idle],
+    [Running, { pRunToFault: 1 }, Fault],
+    [Idle, { pIdleToRun: 1 }, Running],
+    [Fault, { pFaultToIdle: 1 }, Idle],
+  ];
+  for (const [from, chances, to] of cases) {
+    const next = step({ state: from }, { ...config, ...chances }, createRng(1));
+    assert.equal(next.state, to);
+  }
+});
+
+test("Fault wins when Fault and Idle happen in the same second", () => {
+  const chances = { ...config, pRunToFault: 1, pRunToIdle: 1 };
+  const next = step({ state: Running }, chances, createRng(1));
+  assert.equal(next.state, Fault);
+});
+
+test("spindle stops in the same second the machine stops", () => {
+  const chances = { ...config, pRunToIdle: 1 };
+  const next = step(
+    { state: Running, spindleSpeed: 8000 },
+    chances,
+    createRng(1),
+  );
+  assert.equal(next.spindleSpeed, 0);
+});
+
+test("part count grows by 1 after each full cycle", () => {
+  const short = { ...config, cycleSeconds: 3 };
+  let machine = { state: Running, partsCount: 0, cycleElapsed: 0 };
+  const counts = [];
+  for (let second = 1; second <= 6; second++) {
+    machine = step(machine, short, createRng(1));
+    counts.push(machine.partsCount);
+  }
+  assert.deepEqual(counts, [0, 0, 1, 1, 1, 2]);
+});
+
+test("tool wear grows in Running and resets at 100", () => {
+  const fast = { ...config, wearPerSecond: 40 };
+  let machine = { state: Running, partsCount: 0, cycleElapsed: 0, toolWear: 0 };
+  const wear = [];
+  for (let second = 1; second <= 4; second++) {
+    machine = step(machine, fast, createRng(1));
+    wear.push(machine.toolWear);
+  }
+  assert.deepEqual(wear, [40, 80, 0, 40]);
+});
+
+test("spindle load is base plus share of tool wear", () => {
+  const exact = {
+    ...config,
+    loadBase: 40,
+    loadPerWear: 0.4,
+    loadNoise: 0,
+    wearPerSecond: 0,
+  };
+  const machine = {
+    state: Running,
+    partsCount: 0,
+    cycleElapsed: 0,
+    toolWear: 50,
+  };
+  const next = step(machine, exact, createRng(1));
+  assert.equal(next.spindleLoad, 60);
+});
+
+test("load noise stays within limit in both directions", () => {
+  const noisy = {
+    ...config,
+    loadBase: 40,
+    loadPerWear: 0,
+    loadNoise: 2,
+    wearPerSecond: 0,
+  };
+  const rng = createRng(5);
+  let machine = { state: Running, partsCount: 0, cycleElapsed: 0, toolWear: 0 };
+  const loads = [];
+  for (let second = 1; second <= 1000; second++) {
+    machine = step(machine, noisy, rng);
+    loads.push(machine.spindleLoad);
+  }
+  assert.ok(loads.every((load) => load >= 38 && load <= 42));
+  assert.ok(loads.some((load) => load < 40));
+  assert.ok(loads.some((load) => load > 40));
+});
+
+test("spindle load is 0 when not Running", () => {
+  const exact = {
+    ...config,
+    loadBase: 40,
+    loadPerWear: 0.4,
+    loadNoise: 0,
+    wearPerSecond: 0,
+  };
+  for (const state of [Idle, Fault]) {
+    const machine = {
+      state,
+      partsCount: 0,
+      cycleElapsed: 0,
+      toolWear: 50,
+      spindleLoad: 60,
+    };
+    const next = step(machine, exact, createRng(1));
+    assert.equal(next.spindleLoad, 0);
+  }
+});
+
+test("tool breakage gives load spike, then Fault", () => {
+  const breaks = {
+    ...config,
+    pBreakage: 1,
+    breakageSeconds: 3,
+    breakageLoad: 95,
+    loadBase: 40,
+    loadPerWear: 0,
+    loadNoise: 0,
+    wearPerSecond: 0,
+  };
+  let machine = {
+    state: Running,
+    partsCount: 0,
+    cycleElapsed: 0,
+    toolWear: 0,
+    breakageLeft: 0,
+  };
+  const seen = [];
+  for (let second = 1; second <= 4; second++) {
+    machine = step(machine, breaks, createRng(1));
+    seen.push([machine.state, machine.spindleLoad]);
+  }
+  assert.deepEqual(seen, [
+    [Running, 95],
+    [Running, 95],
+    [Running, 95],
+    [Fault, 0],
+  ]);
+});
+
+test("broken tool is replaced after repair: wear becomes 0", () => {
+  const breaks = {
+    ...config,
+    pBreakage: 1,
+    breakageSeconds: 3,
+    breakageLoad: 95,
+    wearPerSecond: 0,
+    pFaultToIdle: 1,
+  };
+  let machine = {
+    state: Running,
+    partsCount: 0,
+    cycleElapsed: 0,
+    toolWear: 70,
+    breakageLeft: 0,
+  };
+  const seen = [];
+  for (let second = 1; second <= 5; second++) {
+    machine = step(machine, breaks, createRng(1));
+    seen.push([machine.state, machine.toolWear]);
+  }
+  assert.deepEqual(seen, [
+    [Running, 70],
+    [Running, 70],
+    [Running, 70],
+    [Fault, 70],
+    [Idle, 0],
+  ]);
+});
+
+test("repair after ordinary Fault keeps tool wear", () => {
+  const repair = { ...config, pFaultToIdle: 1 };
+  const machine = {
+    state: Fault,
+    partsCount: 0,
+    cycleElapsed: 0,
+    toolWear: 70,
+    breakageLeft: 0,
+  };
+  const next = step(machine, repair, createRng(1));
+  assert.equal(next.state, Idle);
+  assert.equal(next.toolWear, 70);
+});
+
+test("coolant temperature drifts slowly in both directions", () => {
+  const slow = {
+    ...config,
+    coolantDrift: 0.05,
+    coolantMin: 18,
+    coolantMax: 30,
+  };
+  const rng = createRng(3);
+  let machine = {
+    state: Idle,
+    partsCount: 0,
+    cycleElapsed: 0,
+    toolWear: 0,
+    breakageLeft: 0,
+    coolantTemperature: 22,
+  };
+  const temps = [22];
+  for (let second = 1; second <= 1000; second++) {
+    machine = step(machine, slow, rng);
+    temps.push(machine.coolantTemperature);
+  }
+  for (let i = 1; i < temps.length; i++) {
+    assert.ok(Math.abs(temps[i] - temps[i - 1]) <= 0.05);
+  }
+  assert.ok(temps.some((t) => t > 22));
+  assert.ok(temps.some((t) => t < 22));
+});
+
+test("coolant temperature stays within limits", () => {
+  const wild = { ...config, coolantDrift: 5, coolantMin: 18, coolantMax: 30 };
+  const rng = createRng(4);
+  let machine = {
+    state: Idle,
+    partsCount: 0,
+    cycleElapsed: 0,
+    toolWear: 0,
+    breakageLeft: 0,
+    coolantTemperature: 22,
+  };
+  const temps = [];
+  for (let second = 1; second <= 1000; second++) {
+    machine = step(machine, wild, rng);
+    temps.push(machine.coolantTemperature);
+  }
+  assert.ok(temps.every((t) => t >= 18 && t <= 30));
+  assert.ok(temps.includes(18));
+  assert.ok(temps.includes(30));
+});
+
+test("coolant sensor fails for a set time, then works again", () => {
+  const fails = {
+    ...config,
+    pCoolantFail: 1,
+    coolantFailMin: 3,
+    coolantFailMax: 3,
+  };
+  let machine = {
+    state: Idle,
+    partsCount: 0,
+    cycleElapsed: 0,
+    toolWear: 0,
+    breakageLeft: 0,
+    coolantTemperature: 22,
+    coolantFailLeft: 0,
+  };
+  const failed = [];
+  for (let second = 1; second <= 4; second++) {
+    machine = step(machine, fails, createRng(1));
+    failed.push(machine.coolantFailLeft > 0);
+  }
+  assert.deepEqual(failed, [true, true, true, false]);
+});
+
+test("coolant sensor failure lasts from min to max seconds", () => {
+  const fails = {
+    ...config,
+    pCoolantFail: 1,
+    coolantFailMin: 10,
+    coolantFailMax: 30,
+  };
+  const rng = createRng(6);
+  const durations = [];
+  for (let run = 1; run <= 1000; run++) {
+    const machine = {
+      state: Idle,
+      partsCount: 0,
+      cycleElapsed: 0,
+      toolWear: 0,
+      breakageLeft: 0,
+      coolantTemperature: 22,
+      coolantFailLeft: 0,
+    };
+    durations.push(step(machine, fails, rng).coolantFailLeft);
+  }
+  assert.ok(durations.every((d) => Number.isInteger(d) && d >= 10 && d <= 30));
+  assert.ok(durations.includes(10));
+  assert.ok(durations.includes(30));
+});
+
+test("new machine starts in Idle with zero counters", () => {
+  const machine = createMachine({ ...config, coolantStart: 22 });
+  assert.deepEqual(machine, {
+    state: Idle,
+    spindleSpeed: 0,
+    spindleLoad: 0,
+    partsCount: 0,
+    cycleElapsed: 0,
+    toolWear: 0,
+    toolBroken: false,
+    breakageLeft: 0,
+    coolantTemperature: 22,
+    coolantFailLeft: 0,
+  });
+});
