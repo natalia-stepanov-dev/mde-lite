@@ -15,19 +15,19 @@ export function createMachine(config) {
   };
 }
 
-function nextState(state, config, rng) {
+function nextState(state, config, random) {
   if (state === MachineState.Running) {
-    if (rng() < config.pRunToFault) return MachineState.Fault;
-    if (rng() < config.pRunToIdle) return MachineState.Idle;
+    if (random() < config.pRunToFault) return MachineState.Fault;
+    if (random() < config.pRunToIdle) return MachineState.Idle;
   } else if (state === MachineState.Idle) {
-    if (rng() < config.pIdleToRun) return MachineState.Running;
-  } else if (rng() < config.pFaultToIdle) {
+    if (random() < config.pIdleToRun) return MachineState.Running;
+  } else if (random() < config.pFaultToIdle) {
     return MachineState.Idle;
   }
   return state;
 }
 
-export function step(machine, config, rng) {
+export function step(machine, config, random) {
   let {
     partsCount,
     cycleElapsed,
@@ -43,12 +43,12 @@ export function step(machine, config, rng) {
     state = breakageLeft > 0 ? MachineState.Running : MachineState.Fault;
     if (state === MachineState.Fault) toolBroken = true;
   } else {
-    state = nextState(machine.state, config, rng);
+    state = nextState(machine.state, config, random);
     if (toolBroken && state === MachineState.Idle) {
       toolWear = 0;
       toolBroken = false;
     }
-    if (state === MachineState.Running && rng() < config.pBreakage) {
+    if (state === MachineState.Running && random() < config.pBreakage) {
       breakageLeft = config.breakageSeconds;
     }
   }
@@ -61,20 +61,20 @@ export function step(machine, config, rng) {
       cycleElapsed = 0;
     }
   }
-  const drift = (rng() * 2 - 1) * config.coolantDrift;
+  const drift = (random() * 2 - 1) * config.coolantDrift;
   coolantTemperature = Math.min(
     config.coolantMax,
     Math.max(config.coolantMin, coolantTemperature + drift),
   );
   if (coolantFailLeft > 0) {
     coolantFailLeft -= 1;
-  } else if (rng() < config.pCoolantFail) {
+  } else if (random() < config.pCoolantFail) {
     const span = config.coolantFailMax - config.coolantFailMin + 1;
-    coolantFailLeft = config.coolantFailMin + Math.floor(rng() * span);
+    coolantFailLeft = config.coolantFailMin + Math.floor(random() * span);
   }
   let spindleLoad = 0;
   if (state === MachineState.Running) {
-    const noise = (rng() * 2 - 1) * config.loadNoise;
+    const noise = (random() * 2 - 1) * config.loadNoise;
     spindleLoad = config.loadBase + config.loadPerWear * toolWear + noise;
     if (breakageLeft > 0) spindleLoad = config.breakageLoad;
   }

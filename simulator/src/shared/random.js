@@ -1,5 +1,5 @@
 // mulberry32: same seed, same numbers in [0, 1).
-export function createRng(seed) {
+export function createRandom(seed) {
   let a = seed >>> 0;
   return function next() {
     a = (a + 0x6d2b79f5) >>> 0;
