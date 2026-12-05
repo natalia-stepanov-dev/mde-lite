@@ -6,7 +6,7 @@ export const machineConfig = Object.freeze({
   pRunToFault: 0.0005, // about every 33 min of work
   pFaultToIdle: 0.02, // repair takes about 50 s
   cycleSeconds: 30, // one part per 30 s of work
-  wearPerSecond: 0.05, // percent; a new tool reaches 100 in about 33 min
+  wearPerSecond: 0.05, // percent, a new tool reaches 100 in about 33 min
   loadBase: 40, // percent with a new tool
   loadPerWear: 0.4, // percent of load per percent of wear
   loadNoise: 2, // percent, up or down
