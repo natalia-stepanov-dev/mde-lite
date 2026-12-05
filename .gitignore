@@ -1,2 +1,8 @@
 node_modules/
 .env
+# Node-RED runtime files
+edge/.config.*.json
+edge/*.backup
+edge/lib/
+# credentials come from .env
+edge/flows_cred.json
