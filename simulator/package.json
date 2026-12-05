@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "start": "node --env-file=.env src/main.js"
+  },
+  "dependencies": {
+    "node-opcua": "2.187.32"
   }
 }
