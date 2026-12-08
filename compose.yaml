@@ -1,0 +1,21 @@
+name: mde-lite
+
+services:
+  simulator:
+    build: ./simulator
+    init: true
+    restart: unless-stopped
+    environment:
+      MACHINE_ID: ${MACHINE_ID:?}
+      OPCUA_HOST: 0.0.0.0
+      OPCUA_HOSTNAME: ${OPCUA_HOSTNAME:?}
+      OPCUA_PORT: ${OPCUA_PORT:?}
+      SEED: ${SEED:-}
+    ports:
+      - "127.0.0.1:${OPCUA_PORT}:${OPCUA_PORT}"
+    networks:
+      - mde-net
+
+networks:
+  mde-net:
+    name: mde-net
