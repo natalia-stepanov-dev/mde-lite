@@ -1,5 +1,5 @@
 module.exports = {
-  uiHost: "127.0.0.1",
+  uiHost: process.env.NODE_RED_HOST || "127.0.0.1",
   uiPort: 1880,
   lang: "en-US",
   functionGlobalContext: {

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "test": "node --test",
-    "start": "node --env-file=../.env node_modules/node-red/red.js --userDir . --settings settings.js"
+    "start": "node --env-file=../.env node_modules/node-red/red.js --userDir data --settings settings.js"
   },
   "dependencies": {
     "node-red": "5.0.10",

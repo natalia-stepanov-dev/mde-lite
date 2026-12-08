@@ -16,6 +16,24 @@ services:
     networks:
       - mde-net
 
+  edge:
+    build: ./edge
+    init: true
+    restart: unless-stopped
+    environment:
+      MACHINE_ID: ${MACHINE_ID:?}
+      OPCUA_ENDPOINT: opc.tcp://simulator:${OPCUA_PORT:?}
+      NODE_RED_HOST: 0.0.0.0
+      NODE_RED_CREDENTIAL_SECRET: ${NODE_RED_CREDENTIAL_SECRET:?}
+    ports:
+      - "127.0.0.1:1880:1880"
+    volumes:
+      - ./edge/data:/data
+    depends_on:
+      - simulator
+    networks:
+      - mde-net
+
 networks:
   mde-net:
     name: mde-net
