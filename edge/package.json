@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test": "node --test",
     "start": "node --env-file=../.env node_modules/node-red/red.js --userDir . --settings settings.js"
   },
   "dependencies": {
