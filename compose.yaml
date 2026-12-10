@@ -30,10 +30,51 @@ services:
     volumes:
       - ./edge/data:/data
     depends_on:
-      - simulator
+      simulator:
+        condition: service_started
+      # Values that do not change come only once, right after subscribe
+      influxdb:
+        condition: service_healthy
+    networks:
+      - mde-net
+
+  influxdb:
+    image: influxdb:2.9.1@sha256:6682b6e798b7a5ca8688af3bba576f136f21d022a0796c59a723fc98879f14fd
+    restart: unless-stopped
+    environment:
+      # Used only on the first start, with an empty volume
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD_FILE: /run/secrets/influx_password
+      DOCKER_INFLUXDB_INIT_ORG: mde-lite
+      DOCKER_INFLUXDB_INIT_BUCKET: mde
+      INFLUXD_REPORTING_DISABLED: "true"
+    secrets:
+      - influx_password
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+    ports:
+      - "127.0.0.1:8086:8086"
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      # InfluxDB keeps the admin token here
+      - influxdb-config:/etc/influxdb2
     networks:
       - mde-net
 
 networks:
   mde-net:
     name: mde-net
+
+volumes:
+  influxdb-data:
+  influxdb-config:
+
+secrets:
+  # Goes in as a file, so docker inspect does not show it
+  influx_password:
+    environment: INFLUX_PASSWORD
