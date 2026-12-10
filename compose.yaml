@@ -62,6 +62,45 @@ services:
     networks:
       - mde-net
 
+  mosquitto:
+    image: eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+    restart: unless-stopped
+    command: ["sh", "/mosquitto/config/start.sh"]
+    secrets:
+      - mqtt_edge_password
+      - mqtt_monitor_password
+    healthcheck:
+      # The broker keeps $SYS/broker/version as a retained message
+      test:
+        [
+          "CMD",
+          "mosquitto_sub",
+          "-o",
+          "/mosquitto/auth/monitor.opts",
+          "-t",
+          "$$SYS/broker/version",
+          "-C",
+          "1",
+          "-W",
+          "3",
+        ]
+      # Checks often only while starting: each check is 3 log lines
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config:ro
+      - mosquitto-data:/mosquitto/data
+    # The image declares this volume, but logs go to stdout
+    tmpfs:
+      - /mosquitto/log
+    networks:
+      - mde-net
+
 networks:
   mde-net:
     name: mde-net
@@ -69,8 +108,13 @@ networks:
 volumes:
   influxdb-data:
   influxdb-config:
+  mosquitto-data:
 
 secrets:
   # Goes in as a file, so docker inspect does not show it
   influx_password:
     environment: INFLUX_PASSWORD
+  mqtt_edge_password:
+    environment: MQTT_EDGE_PASSWORD
+  mqtt_monitor_password:
+    environment: MQTT_MONITOR_PASSWORD

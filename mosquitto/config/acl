@@ -1,0 +1,8 @@
+# Node-RED
+user edge
+topic write sensors/#
+
+# Health check and manual checks
+user monitor
+topic read sensors/#
+topic read $SYS/#
